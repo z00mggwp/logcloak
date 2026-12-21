@@ -1,0 +1,42 @@
+name: Bug report
+description: A value was not masked, or something was masked that should not be
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "⚠️ **Never paste real personal data.** Replace it with synthetic values of the same shape."
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of problem
+      options:
+        - Missed value (false negative)
+        - Wrongly masked (false positive)
+        - Logger integration
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Example input (synthetic)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options used
+      render: ts
+  - type: input
+    id: version
+    attributes:
+      label: Package version
+    validations:
+      required: true
