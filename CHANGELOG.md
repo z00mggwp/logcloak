@@ -17,7 +17,8 @@ Enabling a new detection rule by default is released as a **minor** version.
 - Locale rule sets: `TR` (T.C. Kimlik No with checksum, Turkish phones, IBAN), `EU` (IBAN with
   mod-97 and country lengths, international phones), `US` (SSN, NANP phones).
 - Styles: `label`, `partial`, `full`, custom function; per-rule styles; allow list; custom rules.
+- `createVault()`: reversible placeholders for LLM prompts (`cloak` / `uncloak`, deep object variants).
 - Integrations: `patchConsole()`, `pinoMask()`, `winstonMask()`.
 
-[Unreleased]: https://github.com/z00mggwp/piimask/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/z00mggwp/piimask/releases/tag/v0.1.0
+[Unreleased]: https://github.com/z00mggwp/logcloak/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/z00mggwp/logcloak/releases/tag/v0.1.0

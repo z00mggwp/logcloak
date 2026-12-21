@@ -1,13 +1,13 @@
-# piimask
+# logcloak
 
-[![CI](https://github.com/z00mggwp/piimask/actions/workflows/ci.yml/badge.svg)](https://github.com/z00mggwp/piimask/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/piimask.svg)](https://www.npmjs.com/package/piimask)
+[![CI](https://github.com/z00mggwp/logcloak/actions/workflows/ci.yml/badge.svg)](https://github.com/z00mggwp/logcloak/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/logcloak.svg)](https://www.npmjs.com/package/logcloak)
 ![zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 
-**Keep personal data and secrets out of your logs.** GDPR / KVKK / CCPA friendly.
+**Keep personal data and secrets out of your logs — and out of your LLM prompts.** GDPR / KVKK / CCPA friendly.
 
 ```ts
-import { mask } from 'piimask';
+import { mask } from 'logcloak';
 
 mask('user ali@example.com paid with 4111 1111 1111 1111 from 192.168.1.10, tc 10000000146');
 // 'user [EMAIL] paid with [CARD] from [IP], tc [TCKN]'
@@ -20,19 +20,21 @@ mask('user ali@example.com paid with 4111 1111 1111 1111 from 192.168.1.10, tc 1
 - **Country rule sets**: `TR`, `EU`, `US` — plus your own rules
 - **Secrets**: OpenAI/Anthropic, GitHub, GitLab, Slack, AWS, Google, Stripe, npm, Hugging Face,
   SendGrid keys, JWTs, `Bearer` tokens, private keys, `password=...`, `postgres://user:pass@...`
+- **LLM-safe prompts**: reversibly replace PII with placeholders before calling OpenAI, Anthropic,
+  Gemini or a local model, then restore the real values in the answer
 - **Drop-in for loggers**: `console`, **pino**, **winston**
 - **Deep object masking** with key-based redaction (`password`, `authorization`, `cookie`, ...)
 
 ## Install
 
 ```bash
-npm install piimask
+npm install logcloak
 ```
 
 ## Quick start
 
 ```ts
-import { createMasker } from 'piimask';
+import { createMasker } from 'logcloak';
 
 // Compile once, reuse for every log line.
 const masker = createMasker({
@@ -53,12 +55,36 @@ masker.maskObject({
 // { user: { email: 'a***@example.com' }, headers: { authorization: '[REDACTED]', 'x-api-key': '[REDACTED]' }, note: 'server [IP]' }
 ```
 
+## LLM prompts: cloak → model → uncloak
+
+Customer data should not leave your servers just because you call an LLM. A **vault** swaps every
+detected value for a stable placeholder, and swaps them back in the model's answer:
+
+```ts
+import { createVault } from 'logcloak';
+
+const vault = createVault({ locales: ['TR'] }); // one vault per conversation
+
+const messages = vault.cloakObject([
+  { role: 'user', content: 'Müşteri ali@example.com, TC 10000000146. Ona bir özür e-postası yaz.' },
+]);
+// content: 'Müşteri [EMAIL_1], TC [TCKN_1]. Ona bir özür e-postası yaz.'
+
+const answer = await llm.chat(messages);             // the model only ever sees placeholders
+const reply = vault.uncloak(answer.text);            // '[EMAIL_1]' -> 'ali@example.com'
+```
+
+- The same value always gets the same placeholder, so the model can reason about it ("[EMAIL_1] wrote twice").
+- Works with any provider and any message shape (`cloakObject` / `uncloakObject` walk nested objects).
+- Placeholders the model invents (`[EMAIL_9]`) are left untouched; keys like `password` are still redacted irreversibly.
+- `vault.entries` holds the real values — keep it in memory, never log it.
+
 ## Logger integrations
 
 ### console
 
 ```ts
-import { patchConsole } from 'piimask';
+import { patchConsole } from 'logcloak';
 
 const restore = patchConsole({ locales: ['US'] });
 console.log('ssn %s', '123-45-6789'); // ssn [SSN]
@@ -69,7 +95,7 @@ restore(); // back to the original console
 
 ```ts
 import pino from 'pino';
-import { pinoMask } from 'piimask';
+import { pinoMask } from 'logcloak';
 
 const logger = pino({ ...pinoMask({ locales: ['EU'] }), level: 'info' });
 logger.info({ user: { email: 'a@b.io' }, token: 'x' }, 'login from 10.0.0.1');
@@ -82,7 +108,7 @@ Masks the message, merged objects, errors and `logger.child()` bindings (via pin
 
 ```ts
 import winston from 'winston';
-import { winstonMask } from 'piimask';
+import { winstonMask } from 'logcloak';
 
 const logger = winston.createLogger({
   format: winston.format.combine(winstonMask(), winston.format.splat(), winston.format.json()),
@@ -133,7 +159,7 @@ const masker = createMasker({
 ## Custom rules
 
 ```ts
-import { createMasker, type Rule } from 'piimask';
+import { createMasker, type Rule } from 'logcloak';
 
 const orderId: Rule = { name: 'order_id', label: 'ORDER', pattern: /\bORD-\d{6}\b/ };
 
@@ -156,7 +182,8 @@ const masker = createMasker({ rules: [orderId, session, vkn], disable: ['ipv4'] 
 - `mask(text, options?)` → `string`
 - `maskObject(value, options?)` → deep copy with strings masked and sensitive keys redacted
 - `detect(text, options?)` → `{ rule, value, start, end }[]`
-- `createMasker(options)` → `{ mask, maskObject, maskValue, detect }` (use this on hot paths)
+- `createMasker(options)` → `{ mask, maskObject, maskValue, detect, createVault }` (use this on hot paths)
+- `createVault(options?)` → `{ cloak, uncloak, cloakObject, uncloakObject, entries }`
 - `patchConsole(maskerOrOptions?, target = console)` → `restore()`
 - `pinoMask(maskerOrOptions?)` → pino options
 - `winstonMask(maskerOrOptions?)` → winston format
@@ -178,12 +205,12 @@ const masker = createMasker({ rules: [orderId, session, vkn], disable: ['ipv4'] 
 
 Masking is a safety net, not a guarantee. Pattern-based detection cannot find names, street
 addresses or free-form personal data, and no rule set is perfect. Avoid logging personal data in
-the first place; use `piimask` to catch what slips through.
+the first place; use `logcloak` to catch what slips through.
 
 ## Contributing
 
 New country rule sets and false-positive reports are especially welcome.
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [`good first issue`](https://github.com/z00mggwp/piimask/labels/good%20first%20issue)s.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [`good first issue`](https://github.com/z00mggwp/logcloak/labels/good%20first%20issue)s.
 
 ## License
 

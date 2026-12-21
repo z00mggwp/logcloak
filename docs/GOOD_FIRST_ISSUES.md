@@ -58,7 +58,7 @@ Add `test/fixtures/clean/*.log` with realistic **synthetic** log lines from ngin
 PostgreSQL, Java stack traces, etc., and a test asserting `mask(line) === line` for each.
 Many people can contribute to this one — one PR per log source.
 
-## 8. Python port (`piimask` on PyPI) with a `logging.Filter`
+## 8. Python port (`logcloak` on PyPI) with a `logging.Filter`
 
 **Labels:** `help wanted`, `python`, `big`
 

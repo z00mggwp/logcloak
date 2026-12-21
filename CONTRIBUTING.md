@@ -1,4 +1,4 @@
-# Contributing to piimask
+# Contributing to logcloak
 
 Thanks for helping! Bug reports, new rules, new country sets, test cases and docs are all welcome.
 
@@ -15,8 +15,8 @@ Thanks for helping! Bug reports, new rules, new country sets, test cases and doc
 Requirements: Node.js 20+ and npm.
 
 ```bash
-git clone https://github.com/z00mggwp/piimask.git
-cd piimask
+git clone https://github.com/z00mggwp/logcloak.git
+cd logcloak
 npm install
 npm test
 npm run lint

@@ -1,7 +1,7 @@
 {
-  "name": "piimask",
+  "name": "logcloak",
   "version": "0.1.0",
-  "description": "Mask personal data and secrets in logs: emails, phones, cards (Luhn), IBAN (mod-97), Turkish ID (TCKN), SSN, IPs, API keys, JWTs. Country rule sets, custom rules, console/pino/winston integration. Zero dependencies.",
+  "description": "Mask personal data and secrets in logs and LLM prompts (reversible placeholders): emails, phones, cards (Luhn), IBAN (mod-97), Turkish ID (TCKN), SSN, IPs, API keys, JWTs. Country rule sets, custom rules, console/pino/winston integration. Zero dependencies.",
   "keywords": [
     "pii",
     "redact",
@@ -18,16 +18,22 @@
     "iban",
     "tckn",
     "credit-card",
-    "luhn"
+    "luhn",
+    "llm",
+    "ai",
+    "openai",
+    "anthropic",
+    "prompt",
+    "anonymization"
   ],
   "license": "MIT",
   "author": "",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/z00mggwp/piimask.git"
+    "url": "git+https://github.com/z00mggwp/logcloak.git"
   },
-  "bugs": "https://github.com/z00mggwp/piimask/issues",
-  "homepage": "https://github.com/z00mggwp/piimask#readme",
+  "bugs": "https://github.com/z00mggwp/logcloak/issues",
+  "homepage": "https://github.com/z00mggwp/logcloak#readme",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

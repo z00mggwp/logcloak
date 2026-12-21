@@ -1,4 +1,4 @@
-﻿import { coreRules, localeRules, type Locale, type Match, type Rule } from './rules.js';
+import { coreRules, localeRules, type Locale, type Match, type Rule } from './rules.js';
 
 /**
  * How a detected value is replaced:
@@ -49,6 +49,25 @@ export interface Masker {
   maskValue<T>(value: T): T;
   /** Returns what would be masked, without changing the text. Useful for audits and tests. */
   detect(text: string): Detection[];
+  /**
+   * Creates a reversible vault for LLM prompts: `cloak()` replaces each value with a stable
+   * placeholder such as `[EMAIL_1]`, `uncloak()` puts the original values back into the model's answer.
+   */
+  createVault(): Vault;
+}
+
+/** Reversible masking for LLM round-trips. Keep one vault per conversation. */
+export interface Vault {
+  /** Replaces personal data with placeholders. The same value always gets the same placeholder. */
+  cloak(text: string): string;
+  /** Deep version of `cloak()` for message arrays / objects. Sensitive keys are still redacted irreversibly. */
+  cloakObject<T>(value: T): T;
+  /** Replaces placeholders created by this vault with the original values. Unknown placeholders are left as-is. */
+  uncloak(text: string): string;
+  /** Deep version of `uncloak()`. */
+  uncloakObject<T>(value: T): T;
+  /** Placeholder -> original value. Do not log this. */
+  readonly entries: ReadonlyMap<string, string>;
 }
 
 export interface Detection {
@@ -199,8 +218,8 @@ export function createMasker(options: MaskOptions = {}): Masker {
     return findHits(text).map((h) => ({ rule: h.c.rule.name, value: text.slice(h.start, h.end), start: h.start, end: h.end }));
   }
 
-  function walk(value: unknown, depth: number, stack: WeakSet<object>): unknown {
-    if (typeof value === 'string') return mask(value);
+  function walk(value: unknown, depth: number, stack: WeakSet<object>, str: (s: string) => string = mask): unknown {
+    if (typeof value === 'string') return str(value);
     if (typeof value !== 'object' || value === null) return value;
     if (stack.has(value)) return '[Circular]';
     if (depth >= maxDepth) return '[Truncated]';
@@ -209,32 +228,32 @@ export function createMasker(options: MaskOptions = {}): Masker {
     }
     stack.add(value);
     try {
-      if (Array.isArray(value)) return value.map((v) => walk(v, depth + 1, stack));
+      if (Array.isArray(value)) return value.map((v) => walk(v, depth + 1, stack, str));
       if (value instanceof Map) {
         const m = new Map();
-        for (const [k, v] of value) m.set(k, typeof k === 'string' && isSensitiveKey(k) ? redacted : walk(v, depth + 1, stack));
+        for (const [k, v] of value) m.set(k, typeof k === 'string' && isSensitiveKey(k) ? redacted : walk(v, depth + 1, stack, str));
         return m;
       }
-      if (value instanceof Set) return new Set(Array.from(value, (v) => walk(v, depth + 1, stack)));
+      if (value instanceof Set) return new Set(Array.from(value, (v) => walk(v, depth + 1, stack, str)));
       if (value instanceof Error) {
-        const err = new Error(mask(value.message));
+        const err = new Error(str(value.message));
         Object.setPrototypeOf(err, Object.getPrototypeOf(value));
         err.name = value.name;
-        if (value.stack) err.stack = mask(value.stack);
+        if (value.stack) err.stack = str(value.stack);
         if ('cause' in value && value.cause !== undefined) {
-          Object.defineProperty(err, 'cause', { value: walk(value.cause, depth + 1, stack), enumerable: false, writable: true, configurable: true });
+          Object.defineProperty(err, 'cause', { value: walk(value.cause, depth + 1, stack, str), enumerable: false, writable: true, configurable: true });
         }
         for (const k of Object.keys(value)) {
           (err as unknown as Record<string, unknown>)[k] = isSensitiveKey(k)
             ? redacted
-            : walk((value as unknown as Record<string, unknown>)[k], depth + 1, stack);
+            : walk((value as unknown as Record<string, unknown>)[k], depth + 1, stack, str);
         }
         return err;
       }
       const out: Record<string, unknown> = {};
       for (const k of Object.keys(value)) {
         const v = (value as Record<string, unknown>)[k];
-        const masked = isSensitiveKey(k) && v !== null && v !== undefined ? redacted : walk(v, depth + 1, stack);
+        const masked = isSensitiveKey(k) && v !== null && v !== undefined ? redacted : walk(v, depth + 1, stack, str);
         Object.defineProperty(out, k, { value: masked, enumerable: true, writable: true, configurable: true });
       }
       return out;
@@ -246,7 +265,65 @@ export function createMasker(options: MaskOptions = {}): Masker {
   const maskObject = <T>(value: T): T => walk(value, 0, new WeakSet()) as T;
   const maskValue = <T>(value: T): T => (typeof value === 'string' ? (mask(value) as T) : maskObject(value));
 
-  return { mask, maskObject, maskValue, detect };
+  function createVault(): Vault {
+    const byPlaceholder = new Map<string, string>();
+    const byValue = new Map<string, string>();
+    const counters = new Map<string, number>();
+
+    const cloak = (text: string): string => {
+      if (typeof text !== 'string' || text.length === 0) return text;
+      const hits = findHits(text);
+      if (hits.length === 0) return text;
+      let out = '';
+      let pos = 0;
+      for (const h of hits) {
+        const value = text.slice(h.start, h.end);
+        const label = (h.c.rule.label ?? h.c.rule.name).toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+        const key = `${label}\u0000${value}`;
+        let ph = byValue.get(key);
+        if (!ph) {
+          const n = (counters.get(label) ?? 0) + 1;
+          counters.set(label, n);
+          ph = `[${label}_${n}]`;
+          byValue.set(key, ph);
+          byPlaceholder.set(ph, value);
+        }
+        out += text.slice(pos, h.start) + ph;
+        pos = h.end;
+      }
+      return out + text.slice(pos);
+    };
+
+    const uncloak = (text: string): string =>
+      typeof text === 'string' ? text.replace(/\[[A-Z0-9_]+_\d+\]/g, (ph) => byPlaceholder.get(ph) ?? ph) : text;
+
+    const deep = <T>(value: T, fn: (s: string) => string, redactKeys: boolean): T => {
+      if (redactKeys) return walk(value, 0, new WeakSet(), fn) as T;
+      const visit = (v: unknown): unknown => {
+        if (typeof v === 'string') return fn(v);
+        if (Array.isArray(v)) return v.map(visit);
+        if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+          const o: Record<string, unknown> = {};
+          for (const k of Object.keys(v)) {
+            Object.defineProperty(o, k, { value: visit((v as Record<string, unknown>)[k]), enumerable: true, writable: true, configurable: true });
+          }
+          return o;
+        }
+        return v;
+      };
+      return visit(value) as T;
+    };
+
+    return {
+      cloak,
+      uncloak,
+      cloakObject: (value) => deep(value, cloak, true),
+      uncloakObject: (value) => deep(value, uncloak, false),
+      entries: byPlaceholder,
+    };
+  }
+
+  return { mask, maskObject, maskValue, detect, createVault };
 }
 
 let defaultMasker: Masker | undefined;
@@ -263,6 +340,19 @@ export function mask(text: string, options?: MaskOptions): string {
 /** Deep-copies `value`, masking every string and redacting sensitive keys. */
 export function maskObject<T>(value: T, options?: MaskOptions): T {
   return (options ? createMasker(options) : getDefault()).maskObject(value);
+}
+
+/**
+ * Reversible masking for LLM prompts.
+ *
+ * @example
+ * const vault = createVault();
+ * const prompt = vault.cloak('Reply to ali@example.com about IBAN TR33 0006 1005 1978 6457 8413 26');
+ * // 'Reply to [EMAIL_1] about IBAN [IBAN_1]'  -> send this to the model
+ * vault.uncloak(modelAnswer); // placeholders in the answer become the real values again
+ */
+export function createVault(options?: MaskOptions): Vault {
+  return (options ? createMasker(options) : getDefault()).createVault();
 }
 
 /** Lists what `mask()` would replace. */
