@@ -18,9 +18,9 @@ mask('user ali@example.com paid with 4111 1111 1111 1111 from 192.168.1.10, tc 1
   official length for their country, Turkish IDs pass the T.C. Kimlik checksum, SSNs pass range
   rules, IPs are range-checked — so order IDs, timestamps, UUIDs and hashes stay readable
 - **Country rule sets**: `TR`, `EU`, `US` — plus your own rules
-- **Secrets**: OpenAI/Anthropic, GitHub, GitLab, Slack, AWS, Google, Stripe, npm, Hugging Face,
+- **Secrets**: OpenAI and other LLM keys, GitHub, GitLab, Slack, AWS, Google, Stripe, npm, Hugging Face,
   SendGrid keys, JWTs, `Bearer` tokens, private keys, `password=...`, `postgres://user:pass@...`
-- **LLM-safe prompts**: reversibly replace PII with placeholders before calling OpenAI, Anthropic,
+- **LLM-safe prompts**: reversibly replace PII with placeholders before calling OpenAI,
   Gemini or a local model, then restore the real values in the answer
 - **Drop-in for loggers**: `console`, **pino**, **winston**
 - **Deep object masking** with key-based redaction (`password`, `authorization`, `cookie`, ...)
